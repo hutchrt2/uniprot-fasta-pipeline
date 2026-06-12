@@ -1,0 +1,16 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# OS-specific files
+.DS_Store
+Thumbs.db
+
+# Input database files
+input_database/*
+!input_database/.gitkeep
+
+# Output databases and run logs
+output_database/*
+!output_database/.gitkeep
