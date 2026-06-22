@@ -1,15 +1,20 @@
-# UniProt FASTA Pipeline
+# psfd-sequence-fetcher (Multi-DB FASTA Pipeline)
 
-A command-line Python utility to fetch protein sequences and metadata from UniProt to construct local databases optimized for MMseqs2 query/indexing.
+A highly robust, multi-source sequence retrieval engine to ingest biological identifier mappings and dynamically route sequence requests to correct biological REST APIs (UniProt, NCBI, Ensembl, Phytozome) while outputting everything to a single, unified local database optimized for MMseqs2/ESM-2 query/indexing.
 
 ## Features
 
-- **High-Throughput Batch Fetching**: Queries the UniProt REST API in configurable batches (default: 100 sequences) to optimize network roundtrips.
-- **Fail-Safe Fallback**: If a batch request fails due to network hiccups, the script automatically drops down to standard 1-by-1 queries with exponential backoff retries.
-- **Incremental Cache**: Parses existing FASTA database files to index already-fetched accession IDs, preventing redundant network requests on subsequent runs.
-- **Flexible Configuration**: Configurable input directories, output directories, batch sizes, and cache overrides via command-line arguments.
-- **Error Resilient**: Captures and logs unsuccessful fetches (e.g., 404 accessions) to a run-specific log file for subsequent audit.
-- **Interruptible Execution**: Catches `Ctrl+C` interrupts gracefully, saving metadata and FASTA files up to the point of exit.
+- **Triage & Waterfall Logic**: Automatically parses input mapping files and cascades query resolution in priority order:
+  1. `selected_uniprot_accession` (Target: UniProt KB API)
+  2. `selected_refseq` or `selected_geneid` (Target: NCBI E-utilities API)
+  3. `selected_ensembl_plants`, `selected_gramene`, or `selected_tair` (Target: Ensembl REST API)
+  4. Phytozome Locus Tag (`selected_phytozome_gene_id` or `selected_phytozome_base_gene_id`) resolved via UniProt search and NCBI E-utilities APIs.
+- **Extensible API Fetchers**: Modular fetcher classes inheriting from `BaseFetcher`, featuring built-in exponential backoff retry protocol to handle 429 and 500 status codes politely.
+- **Two-Tier Cache Manager**:
+  - **Tier 1 (Accession Cache)**: Skips querying previously retrieved or failed accessions, saving substantial network bandwidth.
+  - **Tier 2 (Post-Fetch Hash Deduplication)**: Computes a SHA-256 hash of the amino acid sequence. If the sequence is already in the database, it logs the new metadata without duplicating the FASTA record.
+- **Node-Level Deduplication**: Tracks completed source node IDs, preventing duplicate metadata writing and redundant processing across subsequent script runs.
+- **Automatic Database Schema Migration**: Automatically detects and migrates older UniProt-only metadata formats to the new multi-source metadata schema.
 
 ## Setup & Installation
 
@@ -22,7 +27,7 @@ pip install -r requirements.txt
 ## Directory Structure
 
 ```
-├── uniprot-fasta-pipeline.py    # Pipeline execution script
+├── multi-db-fasta-pipeline.py   # Refactored pipeline script
 ├── input_database/              # Default directory for source CSV maps
 ├── output_database/             # Default directory for generated databases
 ├── requirements.txt             # Project dependencies
@@ -31,25 +36,24 @@ pip install -r requirements.txt
 
 ## Usage
 
-Place CSV mapping files containing a column header named `selected_uniprot_accession` in your input directory, then execute the script.
+Place CSV mapping files containing normalization columns in your input directory, then execute the script.
 
 ### Default Execution
 
 Reads CSVs from `./input_database/` and outputs the constructed database to `./output_database/`:
 
 ```bash
-python uniprot-fasta-pipeline.py
+python multi-db-fasta-pipeline.py
 ```
 
 ### Advanced CLI Options
 
-Configure directory paths and fetching parameters using standard arguments:
+Configure directory paths and cache overrides using arguments:
 
 ```bash
-python uniprot-fasta-pipeline.py \
+python multi-db-fasta-pipeline.py \
     --input my_csv_folder \
     --output custom_output \
-    --batch-size 50 \
     --force
 ```
 
@@ -59,16 +63,15 @@ python uniprot-fasta-pipeline.py \
 | --- | --- | --- | --- |
 | `-i` | `--input` | Directory containing source CSV files to ingest. | `input_database` |
 | `-o` | `--output` | Target directory for generated database files. | `output_database` |
-| `-b` | `--batch-size`| Number of accession IDs to query per request (Max: 100). | `100` |
 | `-f` | `--force` | Force re-download of all accessions, ignoring cache. | `False` |
 
 ## Output Files
 
 The pipeline automatically creates the specified output directory and generates:
 
-- `psfd_sequences.fasta`: Unified database containing fetched sequence records in FASTA format.
-- `sequence_metadata.csv`: Accompanying metadata table matching the fetched records.
-- `failed_accessions_*.log`: Log files mapping accessions that failed to resolve, along with their specific error code.
+- `psfd_sequences.fasta`: Unified database containing fetched sequence records in FASTA format, with headers formatted as: `>{global_node_id} | {source_database}:{accession} | {selected_organism}`.
+- `sequence_metadata.csv`: Accompanying metadata table containing only successful retrievals, linking entities, accessions, status, and sequence hashes (failed, family_only, and missing_id entries are excluded to guarantee a strict 1-to-1 mapping with the FASTA database).
+- `failed_accessions_*.log`: Log files mapping accessions that failed to resolve, along with the specific error code.
 
 ## License
 
