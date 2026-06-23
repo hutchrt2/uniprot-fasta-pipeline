@@ -5,11 +5,16 @@ A highly robust, multi-source sequence retrieval engine to ingest biological ide
 ## Features
 
 - **Triage & Waterfall Logic**: Automatically parses input mapping files and cascades query resolution in priority order:
-  1. `selected_uniprot_accession` (Target: UniProt KB API)
+  1. `selected_uniprot_accession` or `representative_uniprot_accession` (Target: UniProt KB API)
   2. `selected_refseq` or `selected_geneid` (Target: NCBI E-utilities API)
   3. `selected_ensembl_plants`, `selected_gramene`, or `selected_tair` (Target: Ensembl REST API)
   4. Phytozome Locus Tag (`selected_phytozome_gene_id` or `selected_phytozome_base_gene_id`) resolved via UniProt search and NCBI E-utilities APIs.
+- **Phytozome Locus Tag Normalization**: Automatically normalizes Phytozome IDs to maximize API search resolution:
+  - Preserves the first two dot-separated segments for soybean locus tags (e.g. `Glyma.08G281600` instead of splitting to `Glyma`), preventing incorrect multi-gene mapping.
+  - Strips transcript/protein suffixes (e.g. `_P01`, `_T01`) using regex (`_[PT]\d+$`) to resolve maize and tomato genes at the gene lookup level.
+  - **Automated Rice Locus Mapping**: Automatically maps Rice MSU locus IDs (`LOC_Os*`) to their corresponding RAP-DB (`Os*`) identifiers using an embedded official conversion dictionary. This circumvents an upstream pipeline oversight where RAP-DB mappings were omitted, ensuring perfect 1:1 API resolution against primary protein databases like UniProt.
 - **Extensible API Fetchers**: Modular fetcher classes inheriting from `BaseFetcher`, featuring built-in exponential backoff retry protocol to handle 429 and 500 status codes politely.
+- **Log Relocation & Run Statistics**: Relocates logs to a dedicated `./logs/` directory (configurable via `-l` / `--logs`) and automatically appends detailed execution statistics (run time, cache hits, successfully fetched IDs) at the end of the execution.
 - **Two-Tier Cache Manager**:
   - **Tier 1 (Accession Cache)**: Skips querying previously retrieved or failed accessions, saving substantial network bandwidth.
   - **Tier 2 (Post-Fetch Hash Deduplication)**: Computes a SHA-256 hash of the amino acid sequence. If the sequence is already in the database, it logs the new metadata without duplicating the FASTA record.

@@ -14,3 +14,5 @@ input_database/*
 # Output databases and run logs
 output_database/*
 !output_database/.gitkeep
+logs/*
+!logs/.gitkeep
